@@ -171,7 +171,25 @@ def update_accessibility_settings(user_id, text_size, high_contrast, preferred_o
         return cursor.rowcount == 1  # rowcount = how many rows were changed
     finally:
         connection.close()
-        
+
+def list_users():
+    """List every saved user, oldest first.
+
+    Input:  none
+    Output: a list of dictionaries such as
+            [{"user_id": 1, "display_name": "Asha"}, ...].
+            The list is empty if nobody has created a profile yet.
+    """
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            "SELECT user_id, display_name FROM users ORDER BY user_id"
+        ).fetchall()
+    finally:
+        connection.close()
+
+    return [dict(row) for row in rows]
+
 # This block runs only when you start this file directly (see "How to test").
 if __name__ == "__main__":
     initialize_database()

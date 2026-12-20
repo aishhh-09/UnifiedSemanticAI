@@ -5,6 +5,7 @@ import streamlit as st
 from storage.database import (
     create_user_with_profile,
     get_profile,
+    list_users,
     update_accessibility_settings,
 )
 from storage.models import AccessibilityProfile, User
@@ -53,6 +54,33 @@ def show_profile_page():
         "Profile",
         "Tell us how you prefer to communicate. You do not need to describe any disability.",
     )
+        # Option 1: continue with a profile that is already saved.
+    saved_users = list_users()
+    if saved_users:
+        st.subheader("Continue with an existing profile")
+        with st.form("continue_form"):
+            labels = [
+                f"{u['display_name']} (ID {u['user_id']})" for u in saved_users
+            ]
+            chosen = st.selectbox("Choose your profile", labels)
+            continue_clicked = st.form_submit_button("Continue with this profile")
+
+        if continue_clicked:
+            chosen_user = saved_users[labels.index(chosen)]
+            st.session_state["current_user_id"] = chosen_user["user_id"]
+            # Restart so the saved accessibility settings are applied now.
+            st.rerun()
+
+        if st.session_state.get("current_user_id") is not None:
+            active = get_profile(st.session_state["current_user_id"])
+            if active is not None:
+                st.success(
+                    f"Success: you are using the profile of "
+                    f"{active['display_name']} (ID {active['user_id']})."
+                )
+
+        st.divider()
+        st.subheader("Or create a new profile")
 
     # A form sends all its fields together when the button is pressed.
     with st.form("profile_form"):
