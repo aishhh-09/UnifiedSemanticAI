@@ -21,11 +21,11 @@ class AccessibilityProfile(BaseModel):
     """The accessibility preferences of one user."""
 
     user_id: int
-    preferred_input: str
+    preferred_input: Literal["typing", "speech", "both"]
     preferred_output: Literal["text", "audio", "both"]
     text_size: Literal["normal", "large", "extra_large"]
     high_contrast: bool = False
-    speech_rate: float = 1.0
+    speech_rate: float = Field(default=1.0, ge=0.5, le=2.0)
     speech_output_enabled: bool = False
 
 

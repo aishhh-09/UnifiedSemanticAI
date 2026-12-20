@@ -75,7 +75,78 @@ def initialize_database():
         connection.commit()
     finally:
         connection.close()
+        
+def create_user_with_profile(user, profile):
+    """Save a new user and their accessibility profile together.
 
+    Input:  user    - a User object (from storage/models.py)
+            profile - an AccessibilityProfile object. Its user_id is ignored,
+                      because the database generates the real ID here.
+    Output: the new user's ID (a whole number).
+    If anything fails, nothing is saved (no half-finished profiles).
+    """
+    connection = get_connection()
+    try:
+        cursor = connection.execute(
+            "INSERT INTO users (display_name, language) VALUES (?, ?)",
+            (user.display_name, user.language),
+        )
+        new_user_id = cursor.lastrowid  # the ID the database just generated
+
+        connection.execute(
+            """
+            INSERT INTO accessibility_profiles
+                (user_id, preferred_input, preferred_output, text_size,
+                 high_contrast, speech_rate, speech_output_enabled)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                new_user_id,
+                profile.preferred_input,
+                profile.preferred_output,
+                profile.text_size,
+                int(profile.high_contrast),         # True/False -> 1/0
+                profile.speech_rate,
+                int(profile.speech_output_enabled),  # True/False -> 1/0
+            ),
+        )
+        connection.commit()  # both inserts are saved at this moment
+        return new_user_id
+    finally:
+        connection.close()
+
+
+def get_profile(user_id):
+    """Load one user's details and preferences.
+
+    Input:  user_id - the user's ID (a whole number)
+    Output: a dictionary such as {"user_id": 1, "display_name": "Asha", ...},
+            or None if no user has that ID.
+    """
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            """
+            SELECT u.user_id, u.display_name, u.language,
+                   p.preferred_input, p.preferred_output, p.text_size,
+                   p.high_contrast, p.speech_rate, p.speech_output_enabled
+            FROM users AS u
+            JOIN accessibility_profiles AS p ON p.user_id = u.user_id
+            WHERE u.user_id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+
+    if row is None:
+        return None
+
+    profile = dict(row)
+    # SQLite stores True/False as 1/0, so we convert them back.
+    profile["high_contrast"] = bool(profile["high_contrast"])
+    profile["speech_output_enabled"] = bool(profile["speech_output_enabled"])
+    return profile
 
 # This block runs only when you start this file directly (see "How to test").
 if __name__ == "__main__":
