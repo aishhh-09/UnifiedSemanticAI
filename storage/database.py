@@ -1,0 +1,92 @@
+"""SQLite database setup for the Unified Semantic AI application."""
+
+import sqlite3
+from pathlib import Path
+
+# The database file is saved in the project root folder.
+DATABASE_PATH = Path(__file__).resolve().parent.parent / "unified_semantic_ai.db"
+
+
+def get_connection():
+    """Open a connection to the database.
+
+    Input:  none
+    Output: a sqlite3 connection. The caller must close it with .close().
+    """
+    connection = sqlite3.connect(DATABASE_PATH)
+    # Lets us read columns by name, for example row["display_name"].
+    connection.row_factory = sqlite3.Row
+    # SQLite ignores links between tables unless this is switched on.
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def initialize_database():
+    """Create the four tables if they do not exist yet.
+
+    Safe to run many times: existing tables and data are left unchanged.
+    Input:  none
+    Output: nothing returned.
+    """
+    connection = get_connection()
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                display_name TEXT NOT NULL,
+                language     TEXT NOT NULL,
+                created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS accessibility_profiles (
+                user_id               INTEGER PRIMARY KEY,
+                preferred_input       TEXT NOT NULL,
+                preferred_output      TEXT NOT NULL,
+                text_size             TEXT NOT NULL,
+                high_contrast         INTEGER NOT NULL DEFAULT 0,
+                speech_rate           REAL NOT NULL DEFAULT 1.0,
+                speech_output_enabled INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users (user_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS conversation_rooms (
+                room_code       TEXT PRIMARY KEY,
+                creator_user_id INTEGER NOT NULL,
+                guest_user_id   INTEGER,
+                created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (creator_user_id) REFERENCES users (user_id),
+                FOREIGN KEY (guest_user_id) REFERENCES users (user_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS messages (
+                message_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                room_code    TEXT NOT NULL,
+                sender_id    INTEGER NOT NULL,
+                recipient_id INTEGER NOT NULL,
+                message_text TEXT NOT NULL,
+                timestamp    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (room_code) REFERENCES conversation_rooms (room_code),
+                FOREIGN KEY (sender_id) REFERENCES users (user_id),
+                FOREIGN KEY (recipient_id) REFERENCES users (user_id)
+            );
+            """
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+# This block runs only when you start this file directly (see "How to test").
+if __name__ == "__main__":
+    initialize_database()
+    check = get_connection()
+    names = [
+        row["name"]
+        for row in check.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        )
+    ]
+    check.close()
+    print("Database ready. Tables:", names)
