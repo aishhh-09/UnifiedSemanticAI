@@ -3,8 +3,11 @@
 import streamlit as st
 
 from storage.database import (
+    create_room,
     create_user_with_profile,
     get_profile,
+    get_room,
+    join_room,
     list_users,
     update_accessibility_settings,
 )
@@ -206,6 +209,102 @@ def show_accessibility_page():
     st.session_state["accessibility_saved"] = True
     st.rerun()
 
+def show_room_page():
+    """Show the conversation room page: create a room, join one, see who is in it.
+
+    Input:  none (the person uses the forms)
+    Output: nothing returned; it draws on the page and updates SQLite.
+    """
+    render_header(
+        "Conversation Room",
+        "Create a room and share its code, or join a room with a code.",
+    )
+
+    user_id = st.session_state.get("current_user_id")
+    if user_id is None:
+        st.warning(
+            "Notice: no profile is active in this browser tab. "
+            "Please create or choose a profile on the Profile page first."
+        )
+        return
+
+    me = get_profile(user_id)
+    if me is None:
+        st.error("Error: your profile could not be found in the database.")
+        return
+
+    st.write(f"You are using the profile of {me['display_name']} (ID {me['user_id']}).")
+
+    # Message saved before a page restart (see st.rerun below), shown once.
+    notice = st.session_state.pop("room_notice", None)
+    if notice:
+        st.success(notice)
+
+    # Find the room this browser tab is in, if any.
+    room = None
+    room_code = st.session_state.get("current_room_code")
+    if room_code:
+        room = get_room(room_code)
+        # Forget the room if it is gone or if this profile is not part of it.
+        if room is None or user_id not in (room["creator_user_id"], room["guest_user_id"]):
+            st.session_state.pop("current_room_code", None)
+            room = None
+
+    if room is not None:
+        st.subheader(f"Room code: {room['room_code']}")
+        if user_id == room["creator_user_id"]:
+            other_name = room["guest_name"]
+        else:
+            other_name = room["creator_name"]
+
+        st.write(f"You: {me['display_name']}")
+        if other_name:
+            st.write(f"Other person: {other_name}")
+        else:
+            st.write(
+                "Other person: nobody has joined yet. Share the room code above, "
+                "then press the Refresh room status button."
+            )
+        # Pressing any button restarts the page, which reads the room again.
+        st.button("Refresh room status")
+        st.divider()
+
+    st.subheader("Create a new room")
+    with st.form("create_room_form"):
+        create_clicked = st.form_submit_button("Create room")
+
+    if create_clicked:
+        new_code = create_room(user_id)
+        st.session_state["current_room_code"] = new_code
+        st.session_state["room_notice"] = (
+            f"Success: room {new_code} was created. "
+            "Share this code with the other person."
+        )
+        st.rerun()
+
+    st.subheader("Join a room with a code")
+    with st.form("join_room_form"):
+        typed_code = st.text_input("Room code")
+        join_clicked = st.form_submit_button("Join room")
+
+    if join_clicked:
+        code = typed_code.strip().upper()
+        if not code:
+            st.error("Error: please enter a room code.")
+            return
+
+        result = join_room(code, user_id)
+        if result == "not_found":
+            st.error("Error: no room was found with that code. Check the code and try again.")
+        elif result == "full":
+            st.error("Error: that room already has two people, so you cannot join it.")
+        else:
+            st.session_state["current_room_code"] = code
+            if result == "joined":
+                st.session_state["room_notice"] = f"Success: you joined room {code}."
+            else:
+                st.session_state["room_notice"] = f"Success: you are back in room {code}."
+            st.rerun()
 
 def show_placeholder_page(title, task_label):
     """Show a temporary page for a feature that is not built yet.

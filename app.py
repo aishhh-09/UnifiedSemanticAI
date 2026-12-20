@@ -9,6 +9,7 @@ from ui.pages import (
     show_accessibility_page,
     show_placeholder_page,
     show_profile_page,
+    show_room_page,
     show_welcome_page,
 )
 
@@ -32,7 +33,7 @@ def main():
     elif choice == "Accessibility":
         show_accessibility_page()
     elif choice == "Conversation Room":
-        show_placeholder_page("Conversation Room", "Task 5")
+        show_room_page()
     elif choice == "Chat":
         show_placeholder_page("Chat", "Task 6")
 

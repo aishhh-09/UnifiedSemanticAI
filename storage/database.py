@@ -1,6 +1,7 @@
 """SQLite database setup for the Unified Semantic AI application."""
 
 import sqlite3
+import secrets
 from pathlib import Path
 
 # The database file is saved in the project root folder.
@@ -189,6 +190,111 @@ def list_users():
         connection.close()
 
     return [dict(row) for row in rows]
+
+# Room codes use letters and digits, without look-alike characters (0, O, 1, I).
+ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+ROOM_CODE_LENGTH = 6
+
+
+def _generate_room_code():
+    """Make one random room code such as "K7M4QX".
+
+    Input:  none
+    Output: a text code of ROOM_CODE_LENGTH characters.
+    """
+    return "".join(secrets.choice(ROOM_CODE_ALPHABET) for _ in range(ROOM_CODE_LENGTH))
+
+
+def create_room(creator_user_id):
+    """Create a new conversation room with a fresh code.
+
+    Input:  creator_user_id - the ID of the user creating the room
+    Output: the new room code (text). The room has no guest yet.
+    """
+    connection = get_connection()
+    try:
+        while True:
+            room_code = _generate_room_code()
+            already_used = connection.execute(
+                "SELECT 1 FROM conversation_rooms WHERE room_code = ?", (room_code,)
+            ).fetchone()
+            if already_used is None:
+                break  # this code is free, so we can use it
+
+        connection.execute(
+            "INSERT INTO conversation_rooms (room_code, creator_user_id) VALUES (?, ?)",
+            (room_code, creator_user_id),
+        )
+        connection.commit()
+        return room_code
+    finally:
+        connection.close()
+
+
+def join_room(room_code, user_id):
+    """Let a user join a room, or re-enter a room they are already in.
+
+    Input:  room_code - the code the person typed (capitals and spaces are fixed)
+            user_id   - the ID of the user who wants to join
+    Output: one of these texts:
+            "joined"    - the user became the guest of the room
+            "rejoined"  - the user was already the creator or the guest
+            "not_found" - no room has that code
+            "full"      - the room already has two other people
+    """
+    room_code = room_code.strip().upper()
+    connection = get_connection()
+    try:
+        room = connection.execute(
+            "SELECT creator_user_id, guest_user_id FROM conversation_rooms "
+            "WHERE room_code = ?",
+            (room_code,),
+        ).fetchone()
+        if room is None:
+            return "not_found"
+
+        if user_id in (room["creator_user_id"], room["guest_user_id"]):
+            return "rejoined"
+
+        # Only fill the guest place if it is still empty.
+        cursor = connection.execute(
+            "UPDATE conversation_rooms SET guest_user_id = ? "
+            "WHERE room_code = ? AND guest_user_id IS NULL",
+            (user_id, room_code),
+        )
+        connection.commit()
+        return "joined" if cursor.rowcount == 1 else "full"
+    finally:
+        connection.close()
+
+
+def get_room(room_code):
+    """Look up a room together with the display names of both people.
+
+    Input:  room_code - the room code (text)
+    Output: a dictionary with room_code, creator_user_id, creator_name,
+            guest_user_id, guest_name and created_at. guest_user_id and
+            guest_name are None until a second person joins.
+            Returns None if no room has that code.
+    """
+    room_code = room_code.strip().upper()
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            """
+            SELECT r.room_code, r.creator_user_id, c.display_name AS creator_name,
+                   r.guest_user_id, g.display_name AS guest_name, r.created_at
+            FROM conversation_rooms AS r
+            JOIN users AS c ON c.user_id = r.creator_user_id
+            LEFT JOIN users AS g ON g.user_id = r.guest_user_id
+            WHERE r.room_code = ?
+            """,
+            (room_code,),
+        ).fetchone()
+    finally:
+        connection.close()
+
+    return dict(row) if row is not None else None
 
 # This block runs only when you start this file directly (see "How to test").
 if __name__ == "__main__":
