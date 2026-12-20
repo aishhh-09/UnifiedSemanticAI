@@ -75,7 +75,7 @@ def initialize_database():
         connection.commit()
     finally:
         connection.close()
-        
+
 def create_user_with_profile(user, profile):
     """Save a new user and their accessibility profile together.
 
@@ -148,6 +148,30 @@ def get_profile(user_id):
     profile["speech_output_enabled"] = bool(profile["speech_output_enabled"])
     return profile
 
+def update_accessibility_settings(user_id, text_size, high_contrast, preferred_output):
+    """Change three saved preferences for one user.
+
+    Input:  user_id          - the user's ID (a whole number)
+            text_size        - "normal", "large" or "extra_large"
+            high_contrast    - True or False
+            preferred_output - "text", "audio" or "both"
+    Output: True if the profile was updated, False if no user has that ID.
+    """
+    connection = get_connection()
+    try:
+        cursor = connection.execute(
+            """
+            UPDATE accessibility_profiles
+            SET text_size = ?, high_contrast = ?, preferred_output = ?
+            WHERE user_id = ?
+            """,
+            (text_size, int(high_contrast), preferred_output, user_id),
+        )
+        connection.commit()
+        return cursor.rowcount == 1  # rowcount = how many rows were changed
+    finally:
+        connection.close()
+        
 # This block runs only when you start this file directly (see "How to test").
 if __name__ == "__main__":
     initialize_database()

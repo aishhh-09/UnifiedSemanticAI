@@ -2,7 +2,11 @@
 
 import streamlit as st
 
-from storage.database import create_user_with_profile, get_profile
+from storage.database import (
+    create_user_with_profile,
+    get_profile,
+    update_accessibility_settings,
+)
 from storage.models import AccessibilityProfile, User
 from ui.components import render_header
 
@@ -109,6 +113,70 @@ def show_profile_page():
     st.write(
         f"Speech output: {'On' if saved['speech_output_enabled'] else 'Off'}"
     )
+
+def show_accessibility_page():
+    """Show the accessibility settings of the current user and save changes.
+
+    Input:  none (the person changes the form)
+    Output: nothing returned; it draws on the page and updates SQLite.
+    """
+    render_header(
+        "Accessibility",
+        "Choose how the application looks and responds. These are your own choices.",
+    )
+
+    user_id = st.session_state.get("current_user_id")
+    if user_id is None:
+        st.warning(
+            "Notice: no profile is active in this browser tab. "
+            "Please create a profile on the Profile page first."
+        )
+        return
+
+    saved = get_profile(user_id)
+    if saved is None:
+        st.error("Error: your profile could not be found in the database.")
+        return
+
+    # After saving, the page restarts (see below) and shows this message once.
+    if st.session_state.pop("accessibility_saved", False):
+        st.success("Success: your accessibility settings were saved.")
+
+    with st.form("accessibility_form"):
+        text_size = st.selectbox(
+            "Text size",
+            list(TEXT_SIZE_OPTIONS.keys()),
+            index=list(TEXT_SIZE_OPTIONS.values()).index(saved["text_size"]),
+        )
+        high_contrast = st.checkbox("Use high contrast", value=saved["high_contrast"])
+        preferred_output = st.selectbox(
+            "Output preference",
+            list(OUTPUT_OPTIONS.keys()),
+            index=list(OUTPUT_OPTIONS.values()).index(saved["preferred_output"]),
+        )
+        submitted = st.form_submit_button("Save accessibility settings")
+
+    st.caption(
+        "Note: the audio output preference is saved now, but audio will only "
+        "work after the speech features are built."
+    )
+
+    if not submitted:
+        return
+
+    updated = update_accessibility_settings(
+        user_id,
+        TEXT_SIZE_OPTIONS[text_size],
+        high_contrast,
+        OUTPUT_OPTIONS[preferred_output],
+    )
+    if not updated:
+        st.error("Error: your settings could not be saved. Please try again.")
+        return
+
+    # Restart the page so the new styling is applied straight away.
+    st.session_state["accessibility_saved"] = True
+    st.rerun()
 
 
 def show_placeholder_page(title, task_label):
