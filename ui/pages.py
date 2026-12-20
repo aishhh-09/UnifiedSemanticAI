@@ -1,17 +1,19 @@
 """Page content for the Unified Semantic AI application."""
 
 import streamlit as st
-
+from pydantic import ValidationError
 from storage.database import (
     create_room,
     create_user_with_profile,
+    get_messages,
     get_profile,
     get_room,
     join_room,
     list_users,
+    send_message,
     update_accessibility_settings,
 )
-from storage.models import AccessibilityProfile, User
+from storage.models import AccessibilityProfile, Message, User
 from ui.components import render_header
 
 # Each dictionary maps the text the person sees to the value saved in the database.
@@ -305,6 +307,124 @@ def show_room_page():
             else:
                 st.session_state["room_notice"] = f"Success: you are back in room {code}."
             st.rerun()
+
+def _escape_markdown(text):
+    """Make text safe to show, so symbols such as * or _ are not turned into formatting.
+
+    Input:  text - any text (for example a message someone typed)
+    Output: the same text with a backslash in front of each special symbol.
+    """
+    for symbol in "\\`*_{}[]()#+-.!|<>~$&":
+        text = text.replace(symbol, "\\" + symbol)
+    return text
+
+
+def show_chat_page():
+    """Show the chat: message history, a refresh button and a send form.
+
+    Input:  none (the person types a message)
+    Output: nothing returned; it draws on the page and saves messages in SQLite.
+    """
+    render_header(
+        "Chat",
+        "Send typed messages to the other person in your room.",
+    )
+
+    user_id = st.session_state.get("current_user_id")
+    if user_id is None:
+        st.warning(
+            "Notice: no profile is active in this browser tab. "
+            "Please create or choose a profile on the Profile page first."
+        )
+        return
+
+    me = get_profile(user_id)
+    if me is None:
+        st.error("Error: your profile could not be found in the database.")
+        return
+
+    # Find the room this browser tab is in, and check this profile belongs to it.
+    room_code = st.session_state.get("current_room_code")
+    room = get_room(room_code) if room_code else None
+    if room is None or user_id not in (room["creator_user_id"], room["guest_user_id"]):
+        st.warning(
+            "Notice: no room is active in this browser tab. "
+            "Please create or join a room on the Conversation Room page first."
+        )
+        return
+
+    # The other person is whoever in the room is not you.
+    if user_id == room["creator_user_id"]:
+        other_id, other_name = room["guest_user_id"], room["guest_name"]
+    else:
+        other_id, other_name = room["creator_user_id"], room["creator_name"]
+
+    st.subheader(f"Room code: {room['room_code']}")
+    st.write(f"You: {me['display_name']}")
+    if other_name:
+        st.write(f"Other person: {other_name}")
+    else:
+        st.write("Other person: nobody has joined yet.")
+
+    # Message saved before a page restart (see st.rerun below), shown once.
+    notice = st.session_state.pop("chat_notice", None)
+    if notice:
+        st.success(notice)
+
+    # Pressing any button restarts the page, which reads the messages again.
+    st.button("Refresh messages")
+    st.caption("Press Refresh messages to see new messages from the other person.")
+
+    st.subheader("Conversation")
+    messages = get_messages(room["room_code"])
+    if not messages:
+        st.write("No messages yet.")
+    for item in messages:
+        heading = (
+            f"{item['sender_name']} to {item['recipient_name']}, {item['sent_at']}:"
+        )
+        st.markdown(
+            f"**{_escape_markdown(heading)}** {_escape_markdown(item['message_text'])}"
+        )
+
+    st.divider()
+
+    # A message needs a recipient, so sending waits until the other person joins.
+    if other_id is None:
+        st.warning(
+            "Notice: the other person has not joined yet, so you cannot send a "
+            "message. Share the room code, then press Refresh messages."
+        )
+        return
+
+    with st.form("send_message_form", clear_on_submit=True):
+        message_text = st.text_input("Type your message")
+        send_clicked = st.form_submit_button("Send message")
+
+    if not send_clicked:
+        return
+
+    if not message_text.strip():
+        st.error("Error: please type a message before sending.")
+        return
+
+    # Pydantic checks the message again and removes spaces at the start and end.
+    try:
+        message = Message(
+            room_code=room["room_code"],
+            sender_id=user_id,
+            recipient_id=other_id,
+            message_text=message_text,
+        )
+    except ValidationError:
+        st.error("Error: your message could not be accepted. Please try again.")
+        return
+
+    send_message(
+        message.room_code, message.sender_id, message.recipient_id, message.message_text
+    )
+    st.session_state["chat_notice"] = "Success: your message was sent."
+    st.rerun()
 
 def show_placeholder_page(title, task_label):
     """Show a temporary page for a feature that is not built yet.

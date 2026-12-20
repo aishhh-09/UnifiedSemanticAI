@@ -7,6 +7,7 @@ from ui.accessibility import apply_accessibility_settings
 from ui.components import render_footer
 from ui.pages import (
     show_accessibility_page,
+    show_chat_page,
     show_placeholder_page,
     show_profile_page,
     show_room_page,
@@ -35,7 +36,7 @@ def main():
     elif choice == "Conversation Room":
         show_room_page()
     elif choice == "Chat":
-        show_placeholder_page("Chat", "Task 6")
+        show_chat_page()
 
     render_footer()
 

@@ -296,6 +296,60 @@ def get_room(room_code):
 
     return dict(row) if row is not None else None
 
+def send_message(room_code, sender_id, recipient_id, message_text):
+    """Save one typed message in a room.
+
+    Input:  room_code    - the room code (text)
+            sender_id    - the ID of the user sending the message
+            recipient_id - the ID of the user receiving it
+            message_text - the message (text, already checked to be non-empty)
+    Output: the new message's ID (a whole number).
+    The time is added by the database automatically (in UTC).
+    """
+    connection = get_connection()
+    try:
+        cursor = connection.execute(
+            "INSERT INTO messages (room_code, sender_id, recipient_id, message_text) "
+            "VALUES (?, ?, ?, ?)",
+            (room_code, sender_id, recipient_id, message_text),
+        )
+        connection.commit()
+        return cursor.lastrowid
+    finally:
+        connection.close()
+
+
+def get_messages(room_code):
+    """Load every message in a room, oldest first.
+
+    Input:  room_code - the room code (text)
+    Output: a list of dictionaries, one per message, with the keys
+            message_id, sender_id, sender_name, recipient_id, recipient_name,
+            sent_at (local time such as "2026-12-20 14:32") and message_text.
+            The list is empty if the room has no messages.
+    """
+    room_code = room_code.strip().upper()
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            """
+            SELECT m.message_id, m.sender_id, s.display_name AS sender_name,
+                   m.recipient_id, r.display_name AS recipient_name,
+                   strftime('%Y-%m-%d %H:%M', m.timestamp, 'localtime') AS sent_at,
+                   m.message_text
+            FROM messages AS m
+            JOIN users AS s ON s.user_id = m.sender_id
+            JOIN users AS r ON r.user_id = m.recipient_id
+            WHERE m.room_code = ?
+            ORDER BY m.message_id
+            """,
+            (room_code,),
+        ).fetchall()
+    finally:
+        connection.close()
+
+    return [dict(row) for row in rows]
+
 # This block runs only when you start this file directly (see "How to test").
 if __name__ == "__main__":
     initialize_database()
